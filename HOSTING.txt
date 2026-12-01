@@ -1,10 +1,10 @@
 NASEJ node: put this whole folder in a GitHub repo, then connect the repo to a host.
 
-Render (Web Service, Free): reads render.yaml. Start: node nasej-node.mjs --read-only
+Render (Web Service, Free): reads render.yaml. Start: node nasej-node.mjs
 Koyeb (Web Service from GitHub): reads package.json, start = npm start. Set env PORT is automatic.
 Vercel: import the repo, no build. vercel.json sends every path to api/index.mjs.
 Netlify: import the repo. netlify.toml + netlify/functions/node.mjs.
 
 After deploy open: <your-url>/api/node  then  <your-url>/n/kanz/
-Notes: read-only copy of public names. Data is temporary on free hosts and is re-synced from the peers.
+Notes: this node now takes registrations at <your-url>/register and pushes them to its peers. Data is temporary on free hosts and is re-synced from the peers.
 No keys or secrets are in this folder. These configs are untested on the real hosts.

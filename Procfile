@@ -1,1 +1,1 @@
-web: node nasej-node.mjs --read-only
+web: node nasej-node.mjs

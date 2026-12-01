@@ -4,7 +4,7 @@
   "description": "A NASEJ (.nasej) name node. Mirrors names from public peers and serves them.",
   "type": "module",
   "main": "nasej-node.mjs",
-  "scripts": { "start": "node nasej-node.mjs --read-only" },
+  "scripts": { "start": "node nasej-node.mjs" },
   "engines": { "node": ">=20" },
   "license": "MIT"
 }
