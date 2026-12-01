@@ -1,5 +1,5 @@
 // Local only (ports 9211-9213, no production peers). Synced delete + full transfer chain.
-process.env.NASEJ_ALLOW_LOCAL = "1";
+process.env.NASEJ_ALLOW_LOCAL = "1"; process.env.NASEJ_LEDGER = "none";
 import fs from "node:fs"; import os from "node:os"; import path from "node:path"; import { createHash, webcrypto } from "node:crypto";
 import { Store, makeServer, syncAll, canon, signedMsg, checkRecord } from "./nasej-node.mjs";
 const sha = (s) => createHash("sha256").update(s).digest("hex"); const b64u = (b) => Buffer.from(b).toString("base64url"); const te = new TextEncoder();

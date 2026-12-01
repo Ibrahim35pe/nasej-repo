@@ -91,3 +91,40 @@ Honest limits: this is one ordering server, not a decentralized chain like Hands
 ## The node is a full website
 Open a node's address in a browser and you get the whole site: home, discover, register (with files), my names, market, transfer, developers, gateways. It works with no gateway. Registration, delete, transfer, listings and offers are all handled by the node itself and pushed to peers. /register-lite is a small fallback page, /node lists the names.
 Honest limits: market listings and offers live on the node where they were made (they are not synced). REDIRECT names on a node show a redirect page, they are not proxied. PROXY names are not supported on nodes. Names registered while the sequencer (nasej.pages.dev) is unreachable are provisional until it is back. The page texts mention "this gateway", that wording comes from the gateway site.
+
+## Run it as a gateway (any host, no Cloudflare needed)
+
+Every node is already a full website + registration + resolver. These flags make it a portable gateway:
+
+    node nasej-node.mjs --port 8787 --data ./data --public-url https://my-gateway.example.com --storage sqlite
+
+- `--storage sqlite` keeps everything in one file (`data/nasej.sqlite`) using Node's built-in `node:sqlite` (Node 22.5+; Node 22.5 to 22.12 may need `--experimental-sqlite`). No npm packages. If it is not available the node says so and uses plain files. `--storage file` is the default. An existing file-based data folder is imported once when you switch.
+- `--public-url` lets the node announce itself to its peers so other gateways find it. Peers are found through each other, saved in the data folder, and checked: a peer is only kept if it has the same first ledger entry (same network). A wiped disk starts again from the seed list (`--peer`, `--peers-file`, or the built-in seeds) and re-copies names and the ledger from any peer.
+- `--sequencer` makes this node the one that puts ownership changes in order (claim, transfer, release) in the hash-chained ledger. A network has ONE sequencer at a time. Every other node/gateway follows its head and can copy the ledger entries from any peer.
+- Honest limits: ordering depends on one sequencer; moving to another sequencer needs a deliberate, announced switch (not automatic yet). Not security reviewed. Market listings/offers are not synced between nodes. PROXY names are not supported on nodes.
+
+### Upload and forget
+Put the folder (or just `nasej-node.mjs`) on a host and start it with `node nasej-node.mjs`. With no flags it: reads the host's address from the host's own settings (Render, Vercel, Fly.io, Railway, Koyeb, Heroku, Netlify, Replit, Glitch, Codespaces, or `PUBLIC_URL`); on any other host it learns the address from the first visit, after checking that the address really reaches this node; uses SQLite if the Node version has it; starts from the built-in seed peers; copies names and the ledger; and announces itself so other gateways add it. Hosts that sleep, delete the disk or only run per request (serverless) still work: the node re-copies everything from its peers when it wakes.
+Not automatic everywhere: a host must give you a public https address and let the program stay running (serverless hosts only run it while a request is open, so announcing happens on traffic); nodes behind a home router or phone with no public address can sync but cannot be reached or announced; the two Cloudflare gateways do not accept announcements yet (they would need a redeploy), so a new node is discovered through the Vercel/Render nodes and any other node running this version.
+
+## Market sync and full copies (added)
+- New listings and delistings are signed notices. A node pushes them to all known nodes at once and also pulls them on every sync (`GET /api/market/export`, `POST /api/market/ingest`). A listing only counts while the name is live and owned by the signer.
+- Buy requests are copied to all nodes when they are sent (best effort, no retry queue). Reading or clearing a request stays on the node you used.
+- A registration received from another node is passed on to the rest at once.
+- Every node pulls and keeps the bytes of every registered site file, so files are served from any node if another host is down.
+- Limits: the two Cloudflare gateways do not take part in market sync. Not security reviewed.
+
+## Instant pull (poke)
+- `POST /api/poke` on a node starts that node's own normal sync at once (at most one per 5 seconds). It accepts no data from the caller.
+- The two Cloudflare gateways poke every announced node after a successful register, delete, transfer or listing. Nodes running older code ignore it and catch up on the periodic sync.
+
+## Confirm before risky actions (fingerprint / screen lock)
+- Delete, sell, remove a listing and transfer ask the device to confirm first. Where the browser has a fingerprint or screen lock (WebAuthn, user verification required) it asks for that. First use sets it up once. Where there is none, the user types the name to confirm.
+- What this protects: someone pressing buttons in the owner's open browser. What it does not protect: it is a check inside the page, it does not encrypt the key. Someone who can open the developer tools or copy the browser storage, or who holds the key backup file, is not stopped. Not security reviewed, not tested on real fingerprint hardware (tested with stand-in browser objects).
+
+## Which hosts hold a name
+- `GET /api/holders/<name>` (nodes and gateways) asks the gateways, the announced nodes and the default seeds whether they hold the name and whether their copy has the same owner and content. The name details page (`/name/<name>`) shows the result. A host that does not answer shows as "no reply". This is a live check of the hosts this node knows about, not a proof that no other host has it.
+
+## Link names open at once
+- A name of type REDIRECT sends the visitor to the target immediately (HTTP 302). Only https targets are allowed, so a javascript:, data: or http link is refused (502). The small page that comes with the redirect shows the notice and a plain link, runs no script, and is only a fallback.
+- The details page lists, for every host that holds the name, a direct link to `/n/<name>/` on that host with open and copy buttons, and a button that copies all links.
