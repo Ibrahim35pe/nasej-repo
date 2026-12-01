@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: nasej-node
+    runtime: node
+    plan: free
+    buildCommand: "echo no build"
+    startCommand: node nasej-node.mjs --read-only
+    envVars:
+      - key: NASEJ_PEERS
+        value: https://nasej.pages.dev,https://nasej-net-gw.pages.dev
