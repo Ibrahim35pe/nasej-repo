@@ -1,130 +1,464 @@
-# NASEJ node (prototype v0.1)
+<!--
+  NASEJ Node — repository documentation
+  Keep this README aligned with the implementation in nasej-node.mjs.
+-->
 
-A node stores signed name records and content-addressed files, serves them over HTTP, and syncs with other nodes
-and gateways. No database, no npm packages. One file: `nasej-node.mjs`. Needs Node 20 or newer.
+<div align="center">
 
-Not security reviewed. Prototype.
+# NASEJ Node
 
-## Run
+### A self-hostable, peer-synchronised naming and content network — built with Node.js
 
-    node nasej-node.mjs --port 8787 --data ./data --peer https://nasej.pages.dev --peer https://nasej-net-gw.pages.dev
+**Run a node. Publish names. Replicate signed records and website files across participating peers.**
 
-Options: `--peer URL` (repeat), `--port`, `--data DIR`, `--interval SECONDS` (default 300), `--public-url URL`,
-`--read-only` (no local registration), `--once` (sync one time and exit).
-Env: `PORT`, `NASEJ_DATA`, `NASEJ_PEERS` (comma list), `NASEJ_PUBLIC_URL`.
+<p>
+  <a href="https://github.com/Ibrahim35pe/nasej-repo">
+    <img alt="GitHub repository" src="https://img.shields.io/badge/GitHub-NASEJ%20Node-181717?style=for-the-badge&logo=github">
+  </a>
+  <img alt="Node.js 20+" src="https://img.shields.io/badge/Node.js-20%2B-339933?style=for-the-badge&logo=nodedotjs&logoColor=white">
+  <img alt="Zero third-party runtime dependencies" src="https://img.shields.io/badge/Runtime%20dependencies-zero-0A7F5A?style=for-the-badge">
+  <img alt="Experimental software" src="https://img.shields.io/badge/Status-experimental-orange?style=for-the-badge">
+</p>
 
-Any host that runs Node works: a VPS, a free container host, a home PC, a phone with Termux.
-Keep the `data` folder on persistent storage, otherwise the node re-syncs from its peers after a restart.
+<p>
+  <a href="https://nasej-repo.vercel.app">Project deployment</a>
+  ·
+  <a href="https://github.com/Ibrahim35pe/nasej-repo/issues">Issues</a>
+  ·
+  <a href="#quick-start">Quick start</a>
+  ·
+  <a href="#api-overview">API</a>
+</p>
 
-## Registering on a node (new)
+</div>
 
-A node that is not started with `--read-only` has its own page at `/register`. The name is signed in the browser (the key never leaves it)
-and posted to the node. The node then pushes the signed record (and the files of a PACK) to all its peers at once and tells the user
-"copied to N of M". Peers that were down stay in an outbox and are retried on the next sync. Other nodes pick the name up by syncing,
-and the two gateways pull it from nodes (on a miss, and on /api/pull).
+---
 
-Why the push matters: free hosts wipe their disk when they restart. A name that exists on only one free node can be lost.
-Rule of thumb: register only when the page says it was copied to at least one other place, and keep a backup of your key.
+## What is NASEJ Node?
 
-Peers: nodes list peers at `/api/peers` and learn each other from there (https public hosts that answer as a NASEJ node, max 30).
-Records carry their proof-of-work nonce, so every receiver re-checks signature and proof of work. Records from before nonces existed
-are accepted on signature alone.
+**NASEJ Node** is the self-hostable node implementation for the experimental NASEJ naming network.
 
-Not done yet: deletes do not sync, a transfer proves only one step, and a gateway and a node can still disagree on who was first
-(the gateway keeps first-come, nodes keep earliest signed time).
+A node stores signed name records and content-addressed files, serves websites through HTTP, and exchanges records, files, peer information, and ownership-ledger data with other NASEJ nodes and compatible gateways.
 
-## Serverless hosts (fetch handler)
+The implementation is intentionally lightweight:
 
-Hosts that run a function instead of a long-lived server can use the same file:
+- Node.js runtime, with built-in modules.
+- No third-party npm runtime packages.
+- A single main implementation file: `nasej-node.mjs`.
+- A browser-based interface for discovering, registering, managing, and opening names.
+- Standalone operation or a serverless fetch-handler adapter.
 
-    import { makeFetchHandler } from "https://nasej-net-gw.pages.dev/node/nasej-node.mjs";
-    export default makeFetchHandler({ peers: ["https://nasej.pages.dev", "https://nasej-net-gw.pages.dev"] });
+> **Project status:** Experimental prototype. The code has not undergone an independent security audit and should not be treated as production-grade infrastructure.
 
-This mode keeps data in /tmp, re-syncs from its peers after a cold start, and pushes registrations to peers before it answers.
+## At a glance
 
-## What it serves
+| Area | Current implementation |
+|---|---|
+| Node runtime | Node.js 20 or newer |
+| Main implementation | `nasej-node.mjs` |
+| Runtime dependencies | No third-party npm packages |
+| Name records | Owner-signed records with validation and expiry |
+| Identity signatures | Ed25519-based signing and verification |
+| File storage | Content-addressed blobs identified by SHA-256 |
+| Peer communication | HTTP APIs, periodic synchronization, announcements, and peer discovery |
+| Ownership ordering | A shared, hash-chained ledger coordinated by one sequencer per network |
+| Local storage | JSON files; optional built-in SQLite when available |
+| User interface | Full node website with Arabic interface text |
+| Deployment styles | Long-running Node.js process or serverless fetch handler |
 
-- `GET /n/<name>/...`   open a name (sandboxed, same CSP as the gateways)
-- `GET /api/names`, `/api/resolve/<name>`, `/api/record/<name>`
-- `GET /api/export?after=<ts:label>&limit=20`   signed records, paged. This is the sync protocol.
-- `GET|PUT /api/blob/<sha256>`   files by hash; the bytes must hash to the address
-- `POST /api/register`   register a name straight on this node (same signing + proof of work as the gateways)
-- `GET /api/node`   node info
+## Visual architecture
 
-## Sync rules
+The diagram below shows the current node model. A node can be operated independently, but nodes participating in the same naming network follow the same ownership ledger.
 
-1. A node never trusts a peer. It re-checks every record: label rules, hash of the value, Ed25519 signature of the owner,
-   metadata signature, type limits. Expiry is derived from the signed time (one year), never copied.
-2. Same owner: the newer signed record wins.
-3. Different owners for one name: a valid signed hand-off (transfer) from the current owner wins. Otherwise the
-   earlier signed time wins; a tie goes to the smaller key. Every node reaches the same answer.
-4. Files are fetched by sha256 from any peer that has them and verified before saving. A dead peer is skipped.
+```mermaid
+flowchart TB
+    U["Browser / NASEJ user interface"]
 
-## Known limits (honest list)
+    subgraph NET["One NASEJ network"]
+        G["Compatible gateway"]
+        S["Sequencer<br/>orders ownership changes"]
+        A["Node A<br/>records · blobs · website"]
+        B["Node B<br/>records · blobs · website"]
+        C["Node C<br/>records · blobs · website"]
 
-- Deletes are not synced. A deleted name can come back from a peer until it expires.
-- Transfers carry a one-step proof only (previous owner to new owner), not a full history.
-- Proof of work and per-owner name limits are checked only where a name is registered. Importing from a peer trusts
-  that you chose peers you accept spam from.
-- Two nodes that never meet can accept different owners for one name; the rule above settles it when they sync.
-- Peers are listed by hand. There is no automatic peer discovery.
-- The live gateways (nasej.pages.dev, nasej-net-gw.pages.dev) serve the export but do not pull from nodes yet.
-  Names registered only on a node reach the gateways when we add that pull. They are not live there today.
-- A browser cannot type `kanz.nasej` without an add-on, an app, or a DNS root. Open names by node or gateway links.
+        S -->|"ledger head + entries"| A
+        S -->|"ledger head + entries"| B
+        S -->|"ledger head + entries"| C
 
-## Test
+        A <-->|"peer sync"| B
+        B <-->|"peer sync"| C
+        C <-->|"peer sync"| A
 
-    node test-sync.mjs
+        A <-->|"compatible HTTPS APIs"| G
+        B <-->|"compatible HTTPS APIs"| G
+    end
 
-Starts two nodes on localhost. Node A pulls the live registry, node B pulls only from A. Checks forged and tampered
-records, file copy by hash, conflicts, hand-off and a dead peer.
+    U -->|"HTTPS request"| G
+    U -->|"HTTPS request"| A
+    U -->|"HTTPS request"| B
 
+    classDef client fill:#eaf2ff,stroke:#3973c6,color:#17365d
+    classDef authority fill:#fff1d6,stroke:#c58b22,color:#5c3b00
+    classDef node fill:#e8f6ef,stroke:#27865a,color:#174b35
+    class U client
+    class S authority
+    class A,B,C,G node
+```
 
-## Deleting a name and transfer history
-Deleting a name: the owner signs a delete (the /register page has a button). It is pushed to peers at once and also travels in /api/export as "tombs", so every node and gateway that syncs drops the name, and an older copy of it can not come back. Only the owner key can delete.
-Transfers: a record that was handed over carries the full chain of earlier hand-offs (tproof.chain, up to 20 links), each signed by the previous owner. A broken chain is dropped, the last hop still counts. If the new owner later changes the content, the chain resets.
+### Registration and replication flow
 
-## One rule for double registrations: a shared ordered ledger
-The nasej gateway (nasej.pages.dev) is the sequencer. It writes every ownership change (claim, transfer, release) into a hash-chained ledger, in the order it saw them, at /api/ledger. The second gateway and every node copy the ledger, check the chain from the start, and the ledger owner wins no matter what time the signer wrote, so back-dated claims do nothing and cut-off nodes converge when they reconnect. A node that sees the sequencer rewrite history (shorter ledger, changed hash, broken link) stops following it. Set NASEJ_LEDGER to another sequencer URL, or "none" to run without one.
-Honest limits: this is one ordering server, not a decentralized chain like Handshake or Namecoin. If it lies in a way that keeps the chain valid (for example it gives a name to someone else before anyone mirrored it), nodes cannot tell. Names not yet in the ledger (not yet seen by the sequencer) use the old provisional rule: earliest signed time, only in the first hour.
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Owner as Owner's browser
+    participant Node as Registration node
+    participant Seq as Network sequencer
+    participant Peers as Other nodes
 
-## The node is a full website
-Open a node's address in a browser and you get the whole site: home, discover, register (with files), my names, market, transfer, developers, gateways. It works with no gateway. Registration, delete, transfer, listings and offers are all handled by the node itself and pushed to peers. /register-lite is a small fallback page, /node lists the names.
-Honest limits: market listings and offers live on the node where they were made (they are not synced). REDIRECT names on a node show a redirect page, they are not proxied. PROXY names are not supported on nodes. Names registered while the sequencer (nasej.pages.dev) is unreachable are provisional until it is back. The page texts mention "this gateway", that wording comes from the gateway site.
+    Owner->>Owner: Create and sign the name record
+    Owner->>Node: Submit signed registration
+    Node->>Node: Validate record and proof data
+    Node->>Seq: Submit ownership change
+    Seq->>Seq: Append ordered ledger entry
+    Seq-->>Node: Accepted ledger position
+    Node->>Peers: Push record and available site files
+    Peers->>Peers: Verify and store received data
+    Peers-->>Node: Sync results
+    Node-->>Owner: Show registration and replication result
+```
 
-## Run it as a gateway (any host, no Cloudflare needed)
+A peer that is temporarily unavailable can be retried through the node's synchronization/outbox flow. Replication is still dependent on reachable peers and on the behavior of the configured network services.
 
-Every node is already a full website + registration + resolver. These flags make it a portable gateway:
+## What is implemented
 
-    node nasej-node.mjs --port 8787 --data ./data --public-url https://my-gateway.example.com --storage sqlite
+### Names and ownership
 
-- `--storage sqlite` keeps everything in one file (`data/nasej.sqlite`) using Node's built-in `node:sqlite` (Node 22.5+; Node 22.5 to 22.12 may need `--experimental-sqlite`). No npm packages. If it is not available the node says so and uses plain files. `--storage file` is the default. An existing file-based data folder is imported once when you switch.
-- `--public-url` lets the node announce itself to its peers so other gateways find it. Peers are found through each other, saved in the data folder, and checked: a peer is only kept if it has the same first ledger entry (same network). A wiped disk starts again from the seed list (`--peer`, `--peers-file`, or the built-in seeds) and re-copies names and the ledger from any peer.
-- `--sequencer` makes this node the one that puts ownership changes in order (claim, transfer, release) in the hash-chained ledger. A network has ONE sequencer at a time. Every other node/gateway follows its head and can copy the ledger entries from any peer.
-- Honest limits: ordering depends on one sequencer; moving to another sequencer needs a deliberate, announced switch (not automatic yet). Not security reviewed. Market listings/offers are not synced between nodes. PROXY names are not supported on nodes.
+- Register names through the node's `/register` page.
+- Create and submit signed name records from the browser.
+- Verify owner signatures and record data before accepting records.
+- Resolve names and inspect their records.
+- Transfer a name through a signed hand-off.
+- Carry a verifiable chain of previous hand-offs; the current implementation bounds the chain to 20 links.
+- Delete a name through an owner-signed deletion record (tombstone), which can be replicated so older copies do not simply reappear.
+- Apply deterministic conflict handling using the shared ledger when the network sequencer has recorded the ownership change.
 
-### Upload and forget
-Put the folder (or just `nasej-node.mjs`) on a host and start it with `node nasej-node.mjs`. With no flags it: reads the host's address from the host's own settings (Render, Vercel, Fly.io, Railway, Koyeb, Heroku, Netlify, Replit, Glitch, Codespaces, or `PUBLIC_URL`); on any other host it learns the address from the first visit, after checking that the address really reaches this node; uses SQLite if the Node version has it; starts from the built-in seed peers; copies names and the ledger; and announces itself so other gateways add it. Hosts that sleep, delete the disk or only run per request (serverless) still work: the node re-copies everything from its peers when it wakes.
-Not automatic everywhere: a host must give you a public https address and let the program stay running (serverless hosts only run it while a request is open, so announcing happens on traffic); nodes behind a home router or phone with no public address can sync but cannot be reached or announced; the two Cloudflare gateways do not accept announcements yet (they would need a redeploy), so a new node is discovered through the Vercel/Render nodes and any other node running this version.
+### Website files and content addressing
 
-## Market sync and full copies (added)
-- New listings and delistings are signed notices. A node pushes them to all known nodes at once and also pulls them on every sync (`GET /api/market/export`, `POST /api/market/ingest`). A listing only counts while the name is live and owned by the signer.
-- Buy requests are copied to all nodes when they are sent (best effort, no retry queue). Reading or clearing a request stays on the node you used.
-- A registration received from another node is passed on to the rest at once.
-- Every node pulls and keeps the bytes of every registered site file, so files are served from any node if another host is down.
-- Limits: the two Cloudflare gateways do not take part in market sync. Not security reviewed.
+- Store website files as blobs addressed by their SHA-256 hash.
+- Verify file bytes against the requested content hash.
+- Replicate registered site files between participating nodes.
+- Serve a name's content through the node's `/n/<name>/` route.
+- Keep node data in a persistent local directory when the host supports persistent storage.
 
-## Instant pull (poke)
-- `POST /api/poke` on a node starts that node's own normal sync at once (at most one per 5 seconds). It accepts no data from the caller.
-- The two Cloudflare gateways poke every announced node after a successful register, delete, transfer or listing. Nodes running older code ignore it and catch up on the periodic sync.
+### Peer networking
 
-## Confirm before risky actions (fingerprint / screen lock)
-- Delete, sell, remove a listing and transfer ask the device to confirm first. Where the browser has a fingerprint or screen lock (WebAuthn, user verification required) it asks for that. First use sets it up once. Where there is none, the user types the name to confirm.
-- What this protects: someone pressing buttons in the owner's open browser. What it does not protect: it is a check inside the page, it does not encrypt the key. Someone who can open the developer tools or copy the browser storage, or who holds the key backup file, is not stopped. Not security reviewed, not tested on real fingerprint hardware (tested with stand-in browser objects).
+- Configure peers manually with repeated `--peer` arguments or `NASEJ_PEERS`.
+- Learn about other nodes from peer information and announcements.
+- Announce a publicly reachable node to peers.
+- Periodically pull records, ledger entries, and available content from known peers.
+- Trigger an immediate synchronization with `POST /api/poke`.
+- Check which known hosts currently report a copy of a name.
 
-## Which hosts hold a name
-- `GET /api/holders/<name>` (nodes and gateways) asks the gateways, the announced nodes and the default seeds whether they hold the name and whether their copy has the same owner and content. The name details page (`/name/<name>`) shows the result. A host that does not answer shows as "no reply". This is a live check of the hosts this node knows about, not a proof that no other host has it.
+Peer discovery is bounded and is based on nodes that answer as compatible NASEJ services. It is not a universal peer-discovery protocol.
 
-## Link names open at once
-- A name of type REDIRECT sends the visitor to the target immediately (HTTP 302). Only https targets are allowed, so a javascript:, data: or http link is refused (502). The small page that comes with the redirect shows the notice and a plain link, runs no script, and is only a fallback.
-- The details page lists, for every host that holds the name, a direct link to `/n/<name>/` on that host with open and copy buttons, and a button that copies all links.
+### Ownership ledger
+
+The network can use a sequencer to place ownership changes—such as claims, transfers, and releases—in a shared order.
+
+Ledger entries are hash-linked. Nodes verify the chain they receive and can obtain entries through peers that already hold them.
+
+**Important:** this is a replicated, sequencer-ordered ledger, not a decentralised consensus protocol. Each network currently relies on one sequencer for ownership ordering. The ledger makes history changes detectable when they conflict with the chain already observed by nodes, but it does not remove the sequencer's authority or eliminate all trust assumptions.
+
+### Market and listings
+
+- Create signed listings and delisting notices.
+- Push listing changes to known nodes and pull market updates during synchronization.
+- Replicate buy/interest requests on a best-effort basis.
+
+Market support is not uniform across every gateway. Buy requests do not currently have the same durable retry guarantee as the main registration outbox, and reading or clearing a request remains local to the node where it was handled.
+
+### Full node website
+
+Opening a node's base URL provides its website interface, including pages for:
+
+- Home and name discovery
+- Registration and file uploads
+- Owned names
+- Name details and host-copy checks
+- Market listings
+- Transfers
+- Developer information
+- Gateway information
+
+The node is therefore more than a background synchronization process: it can also provide the user-facing site and name-serving endpoints.
+
+## How names are opened today
+
+A name is opened through a node or compatible gateway URL. The canonical route is:
+
+```text
+https://<node-host>/n/<name>/
+```
+
+The node can also provide a short name route on its own host, for example:
+
+```text
+https://<node-host>/<name>.nasej
+```
+
+The host in these examples is still an ordinary HTTPS hostname supplied by the hosting provider or operator.
+
+> **DNS distinction:** NASEJ Node does not currently install a global DNS root, register a native public DNS suffix, or make a bare `name.nasej` address resolve in an unmodified browser. Native name entry would require a resolver, browser integration, operating-system integration, or another compatible access layer. The current implementation serves names through HTTPS nodes and gateways.
+
+## Quick start
+
+### Requirements
+
+- Node.js 20 or newer.
+- A terminal.
+- Network access to the peers you want to synchronize with.
+
+Node.js 22.5 or newer is recommended when you want to use the built-in `node:sqlite` storage option. On runtimes without that built-in module, the node falls back to file-based storage.
+
+### Run locally
+
+Clone the repository and start a node:
+
+```bash
+git clone https://github.com/Ibrahim35pe/nasej-repo.git
+cd nasej-repo
+
+node --version
+node nasej-node.mjs --port 8787 --data ./data
+```
+
+Open the node in your browser:
+
+```text
+http://localhost:8787
+```
+
+Useful first checks:
+
+```bash
+curl http://localhost:8787/health
+curl http://localhost:8787/api/node
+curl http://localhost:8787/api/peers
+```
+
+The CLI uses the built-in seed list when no peers are supplied, unless default peers are disabled or the node is started as a sequencer.
+
+### Register a name
+
+1. Open the node's `/register` page.
+2. Follow the browser registration flow and keep a secure backup of the owner's key.
+3. Review the replication result shown by the node.
+4. Confirm that the record is available from another trusted node before relying on a single-host copy.
+
+Registration should not be treated as safely replicated just because one node accepted it. Keep the owner's key backup: losing the key can mean losing the ability to prove ownership.
+
+## CLI options
+
+The main executable accepts these options:
+
+| Option | Purpose |
+|---|---|
+| `--port PORT` | Listening port. Defaults to `PORT` or `8787`. |
+| `--data DIR` | Local data directory. Defaults to `NASEJ_DATA` or `./data`. |
+| `--peer URL` | Add a peer. Repeat the option to add multiple peers. |
+| `--interval SECONDS` | Synchronization interval. Defaults to 300 seconds; the runtime enforces a 60-second minimum. |
+| `--public-url URL` | Public HTTPS address announced by this node. |
+| `--read-only` | Disable local name registration. |
+| `--once` | Synchronize once and exit. |
+| `--sequencer` | Start this node in sequencer mode. A network should have only one active sequencer. |
+| `--storage auto` | Use SQLite when the built-in module is available; otherwise use files. This is the CLI default. |
+| `--storage file` | Use JSON files and a blobs directory. |
+| `--storage sqlite` | Request built-in SQLite storage; unsupported runtimes fall back to files. |
+| `--peers-file FILE` | Read additional peer URLs from a file. |
+| `--no-default-peers` | Do not add the built-in seed peers automatically. |
+
+Example with explicit peers and a public URL:
+
+```bash
+node nasej-node.mjs \
+  --port 8787 \
+  --data ./data \
+  --public-url https://node.example.org \
+  --peer https://nasej.pages.dev \
+  --peer https://nasej-net-gw.pages.dev \
+  --interval 300
+```
+
+### Environment variables
+
+| Variable | Description |
+|---|---|
+| `PORT` | HTTP listening port. |
+| `NASEJ_DATA` | Data directory. |
+| `NASEJ_PEERS` | Comma-separated peer URL list. |
+| `NASEJ_PUBLIC_URL` | Public URL announced by the node. |
+| `NASEJ_STORAGE` | Storage mode: `auto`, `file`, or `sqlite`. |
+| `NASEJ_LEDGER` | Sequencer/ledger URL used by follower nodes. Set to `none` to disable ledger synchronization. |
+
+## Storage and persistence
+
+The standalone CLI starts in automatic storage mode:
+
+- **SQLite:** used when the runtime exposes the built-in `node:sqlite` module and the database can be opened.
+- **File storage:** used when SQLite is unavailable or file mode is selected.
+
+Keep the data directory on persistent storage. It contains the local node state, name records, ledger data, and content blobs.
+
+Some free hosting plans can replace or erase their local filesystem when a service restarts or is redeployed. A node on ephemeral storage may need to rebuild its local copy from peers. Replication reduces dependence on one disk, but it is not a substitute for backups or persistent storage.
+
+## Deployment
+
+The repository includes starter configuration for several deployment styles:
+
+| Platform / style | Repository files | Notes |
+|---|---|---|
+| Generic Node.js host / VPS | `nasej-node.mjs`, `Procfile` | Run a persistent Node.js process and attach persistent storage where possible. |
+| Render | `render.yaml` | Declares a Node web service and seed peers. |
+| Vercel | `vercel.json`, `api/index.mjs` | Uses the fetch-handler adapter. Serverless storage is temporary. |
+| Netlify | `netlify.toml`, `netlify/functions/node.mjs` | Uses the fetch-handler adapter. Serverless storage is temporary. |
+| Koyeb | `package.json` | The hosting notes describe using `npm start`. |
+
+The deployment files are starter configurations, not proof that every provider configuration has been validated against its current production environment. Check the host's current Node.js version, function limits, public URL behavior, and storage persistence before relying on a deployment.
+
+### Serverless adapter
+
+The module exports `makeFetchHandler()` for platforms that expect a Fetch API handler:
+
+```js
+import { makeFetchHandler } from "./nasej-node.mjs";
+
+const handle = makeFetchHandler({
+  peers: [
+    "https://nasej.pages.dev",
+    "https://nasej-net-gw.pages.dev"
+  ]
+});
+
+export default { fetch: handle };
+```
+
+The current adapter stores its working data under `/tmp/nasej-data` by default and re-synchronizes with peers after a cold start. Treat it as an ephemeral replica, not as a durable storage node.
+
+## API overview
+
+These are the main public node endpoints. The implementation contains additional routes for the web interface and management operations.
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `GET` | `/health` | Basic health response. |
+| `GET` | `/api/node` | Node identity, role, storage, registration, and sync information. |
+| `GET` | `/api/peers` | Known peer information. |
+| `GET` | `/api/names` | List available names. |
+| `GET` | `/api/resolve/:name` | Resolve a name to its current record. |
+| `GET` | `/api/record/:name` | Retrieve the name record. |
+| `GET` | `/api/export` | Export signed records for synchronization. |
+| `GET` / `PUT` | `/api/blob/:sha256` | Retrieve or store a content-addressed blob. |
+| `POST` | `/api/register` | Submit a registration to the node. |
+| `GET` | `/api/ledger` | Read a page of the ownership ledger. |
+| `POST` | `/api/announce` | Announce a publicly reachable NASEJ node. |
+| `POST` | `/api/poke` | Ask the node to start its own synchronization. |
+| `GET` | `/api/holders/:name` | Check known hosts for a copy of a name. |
+| `GET` | `/api/market/export` | Export node market updates. |
+| `POST` | `/api/market/ingest` | Receive a market update from a peer. |
+
+Example node information request:
+
+```bash
+curl https://<node-host>/api/node
+```
+
+The holder endpoint reports only the nodes and gateways this node currently knows and can contact. It is a live availability check, not proof that no other copy exists elsewhere.
+
+## Security model and important limitations
+
+Please read this section before deploying a public node.
+
+1. **No independent security audit.** The implementation is experimental. Do not use it as the sole protection for valuable names, business-critical websites, or sensitive data.
+2. **One sequencer per network.** Ownership ordering currently depends on a single configured sequencer. This is not permissionless decentralised consensus, and changing sequencers requires a deliberate network-level transition.
+3. **Ledger limits.** A hash chain helps detect changes to history that conflict with a chain already observed by nodes. It cannot independently prove that the sequencer did not issue a misleading but internally valid ordering before other nodes mirrored it.
+4. **Peer trust still matters.** Nodes validate the data they receive, but operators decide which network and peers to join. Peer reachability and replication are not guaranteed.
+5. **Browser confirmation is not key encryption.** Where supported, WebAuthn/device verification is used as an additional confirmation step for risky actions. It does not encrypt the owner's key or protect a key copied from browser storage or a backup file.
+6. **Keep key backups safe.** A signed ownership record proves control of its signing key; it does not recover a lost key.
+7. **Serverless storage is temporary.** Data under `/tmp` can disappear after a cold start or instance replacement. Use a persistent host for a durable node.
+8. **Market support varies.** The separate Cloudflare gateways do not provide the same node-to-node market synchronization endpoints. Some market request operations remain local or best-effort.
+9. **No native DNS resolution yet.** A node-hosted HTTPS URL is required unless a separate resolver or browser/OS integration is installed.
+10. **Some name types have limits.** Node-hosted `REDIRECT` names use HTTPS targets; `PROXY` names are not supported by the node implementation.
+
+These are current implementation boundaries, not promises about future behavior.
+
+## Tests
+
+The repository contains 18 standalone test files covering areas such as:
+
+- Name registration, synchronization, deletion, and transfer proofs
+- Ledger replication and peer announcements
+- Market synchronization and immediate sync triggers
+- Gateway behavior, redirects, and content downloads
+- Portable hosting, auto-host detection, trusted views, and UI behavior
+
+There is currently no `npm test` script in `package.json`. Run an individual test with:
+
+```bash
+node test-sync.mjs
+```
+
+Or run all standalone test files sequentially from the repository root:
+
+```bash
+for test in test-*.mjs; do
+  echo "== $test"
+  node "$test" || exit 1
+done
+```
+
+A test file being present does not mean the complete suite has passed on your machine or on every hosting provider. Run the tests in the target environment and review their output before deployment.
+
+## Repository layout
+
+```text
+nasej-repo/
+├── nasej-node.mjs              # Main node, HTTP API, UI, sync, storage
+├── api/
+│   └── index.mjs               # Vercel-style fetch adapter
+├── netlify/
+│   └── functions/node.mjs      # Netlify fetch adapter
+├── netlify.toml                # Netlify configuration
+├── vercel.json                 # Vercel routing
+├── render.yaml                 # Render service definition
+├── Procfile                    # Process-based host start command
+├── HOSTING.txt                 # Hosting notes
+├── package.json                # Runtime metadata and start script
+└── test-*.mjs                  # Standalone test programs
+```
+
+## Contributing
+
+Issues, bug reports, test results, and focused pull requests are welcome.
+
+When reporting a problem, include:
+
+- Node.js version and hosting environment
+- The command and relevant environment variables (remove secrets)
+- The affected endpoint or test file
+- Relevant logs with private keys, tokens, and personal data removed
+
+For code changes, keep the change focused and run the relevant standalone tests. Please do not post private owner keys or registration backups in issues or pull requests.
+
+## License
+
+The current `package.json` metadata declares **MIT**. A separate `LICENSE` file is not currently present in this repository, so the license text should be added before redistribution is treated as fully documented.
+
+---
+
+<div align="center">
+
+**NASEJ Node** · Experimental open-source infrastructure
+
+[Repository](https://github.com/Ibrahim35pe/nasej-repo) · [Issues](https://github.com/Ibrahim35pe/nasej-repo/issues)
+
+</div>
