@@ -438,6 +438,8 @@ nasej-repo/
 
 ## Contributing
 
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the contribution workflow, bug-reporting guidance, test instructions, and pull request checklist.
+
 Issues, bug reports, test results, and focused pull requests are welcome.
 
 When reporting a problem, include:
@@ -451,7 +453,7 @@ For code changes, keep the change focused and run the relevant standalone tests.
 
 ## License
 
-The current `package.json` metadata declares **MIT**. A separate `LICENSE` file is not currently present in this repository, so the license text should be added before redistribution is treated as fully documented.
+NASEJ Node is distributed under the **MIT License**. See the full terms in [LICENSE](LICENSE).
 
 ---
 
