@@ -111,7 +111,7 @@ ok(wsrc.includes('d.app !== "nasej-node" && d.app !== "nasej-gateway"'), "gatewa
 ok(wsrc.includes('const SELF_GW = '), "worker knows its own gateway address for re-announcing");
 ok(wsrc.includes('"pp:" + Math.floor(nowSec / 20)'), "worker probes the other hosts before answering /api/peers");
 ok(wsrc.includes('fetch("/api/peers")'), "gateways page merges the announced hosts from /api/peers at once");
-ok(wsrc.includes('"/api/list", "/api/announce"].includes'), "a new host announcement pokes the nodes so they list it at once");
+ok(wsrc.includes('"/api/announce", "/api/market/ingest"].includes'), "a new host announcement pokes the nodes so they list it at once");
 ok(!wsrc.includes("in the periodic sync"), "no stale 'periodic sync' wording left in the worker");
 gw2.close();
 gw.close(); X.srv.close(); Y.srv.close(); console.log(fails ? "SOME FAILED" : "ALL PASSED"); process.exit(fails ? 1 : 0);
