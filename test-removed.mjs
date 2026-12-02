@@ -1,0 +1,13 @@
+import fs from "node:fs"; import os from "node:os"; import path from "node:path";
+import { Store, checkRecord } from "./nasej-node.mjs";
+let f = 0; const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) f++; };
+const d = fs.mkdtempSync(path.join(os.tmpdir(), "rm-"));
+const now = Math.floor(Date.now() / 1000);
+const rec = (l) => ({ label: l, owner: "x", type: "SITE", value: "a", vhash: "h", ts: now, expires: now + 1000, sig: "s" });
+fs.writeFileSync(path.join(d, "names.json"), JSON.stringify({ "chain-gw": rec("chain-gw"), "zz-phrase-e2e": rec("zz-phrase-e2e"), kanz: rec("kanz"), mak: rec("mak") }));
+const s = new Store(d);
+ok(!s.names["chain-gw"] && !s.names["zz-phrase-e2e"], "two test names removed on load");
+ok(s.names.kanz && s.names.mak, "kanz and mak untouched");
+const s2 = new Store(d); ok(!s2.names["chain-gw"] && s2.names.kanz, "removal persisted");
+const r = await checkRecord({ label: "chain-gw", owner: "x", type: "SITE", value: "a", ts: now, sig: "s" }); ok(!r.ok, "re-ingest of removed name refused");
+process.exit(f ? 1 : 0);

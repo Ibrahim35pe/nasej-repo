@@ -56,11 +56,11 @@ await syncAll(Y.store, ["http://127.0.0.1:9400"], () => {}, Y.url); ok(!Y.store.
 // 9) transfer twice on the gateway, the second record carries the full chain
 { const te = new TextEncoder(), sg = async (k, m) => b64u(await webcrypto.subtle.sign({ name: "Ed25519" }, k.privateKey, te.encode(m)));
   const nk = async () => { const kp = await webcrypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]); return { privateKey: kp.privateKey, pub: b64u(await webcrypto.subtle.exportKey("raw", kp.publicKey)) }; };
-  const o = await reg(Y, "chain-gw", "<h1>c</h1>"); const A1 = { privateKey: o.kp.privateKey, pub: o.owner }, B1 = await nk(), C1 = await nk(); const vh = sha("<h1>c</h1>");
-  const hop = async (from, to, ts) => { const sigFrom = await sg(from, canon({ action: "transfer", label: "chain-gw", from: from.pub, to: to.pub, type: "SITE", vhash: vh, ts })); const sigTo = await sg(to, signedMsg({ label: "chain-gw", owner: to.pub, type: "SITE", vhash: vh, ts })); const rr = await fetch("http://127.0.0.1:9400/api/transfer", { method: "POST", body: JSON.stringify({ label: "chain-gw", from: from.pub, to: to.pub, ts, sigFrom, sigTo }) }); return { code: rr.status, j: await rr.json() }; };
+  const o = await reg(Y, "chain-t1", "<h1>c</h1>"); const A1 = { privateKey: o.kp.privateKey, pub: o.owner }, B1 = await nk(), C1 = await nk(); const vh = sha("<h1>c</h1>");
+  const hop = async (from, to, ts) => { const sigFrom = await sg(from, canon({ action: "transfer", label: "chain-t1", from: from.pub, to: to.pub, type: "SITE", vhash: vh, ts })); const sigTo = await sg(to, signedMsg({ label: "chain-t1", owner: to.pub, type: "SITE", vhash: vh, ts })); const rr = await fetch("http://127.0.0.1:9400/api/transfer", { method: "POST", body: JSON.stringify({ label: "chain-t1", from: from.pub, to: to.pub, ts, sigFrom, sigTo }) }); return { code: rr.status, j: await rr.json() }; };
   const now0 = Math.floor(Date.now() / 1000); await new Promise((r) => setTimeout(r, 1100));
   let h1 = await hop(A1, B1, now0 + 1); ok(h1.code === 200, "first transfer A->B: " + JSON.stringify(h1.j)); let h2 = await hop(B1, C1, now0 + 3); ok(h2.code === 200, "second transfer B->C: " + JSON.stringify(h2.j));
-  const rec = (await (await fetch("http://127.0.0.1:9400/api/record/chain-gw")).json()).record; ok(rec && rec.tproof && rec.tproof.from === B1.pub && rec.tproof.chain && rec.tproof.chain.length === 1 && rec.tproof.chain[0].from === A1.pub, "gateway export shows the full chain A->B->C"); }
+  const rec = (await (await fetch("http://127.0.0.1:9400/api/record/chain-t1")).json()).record; ok(rec && rec.tproof && rec.tproof.from === B1.pub && rec.tproof.chain && rec.tproof.chain.length === 1 && rec.tproof.chain[0].from === A1.pub, "gateway export shows the full chain A->B->C"); }
 // ---- shared ledger tests ----
 const sq2 = new DatabaseSync(":memory:");
 const DB2 = { exec: async (q) => { sq2.exec(q); }, prepare: (q) => { let args = []; const st = { bind: (...a) => { args = a; return st; }, run: async () => { const r = sq2.prepare(q).run(...args); return { meta: { changes: Number(r.changes) }, success: true }; }, first: async () => sq2.prepare(q).get(...args) || null, all: async () => ({ results: sq2.prepare(q).all(...args) }) }; return st; } };
@@ -102,5 +102,16 @@ ok((await X.store.offer(rB, t0n)) === "kept", "node X refuses the back-dated los
 // L5 history rewrite is detected
 Y.store.ledgerUrl = G1; await syncLedger(Y.store, G1); const heads = Y.store.state.ledger.head.seq; sq.exec("DELETE FROM ledger WHERE seq=(SELECT max(seq) FROM ledger)");
 let forkErr = ""; try { await syncLedger(Y.store, G1); } catch (e) { forkErr = String(e.message); } ok(/changed|fit/.test(forkErr) && Y.store.state.ledger.fork === true, "a rewritten ledger is detected and the node stops following it: " + forkErr);
+// r13: instant-join additions in the worker code itself
+const wsrc = fs.readFileSync(process.argv[2] || "/downloads/pagesdir5/pack/wpack6_new.js", "utf8");
+ok(wsrc.includes('function addGw(g,kind,st,extra)'), "gateways page lists every host with a kind badge");
+ok(!wsrc.includes('/api/names?cb='), "gateways panel status is same-origin (no cross-origin ping that phone networks can break)");
+ok(wsrc.includes('hosts: rows.map((x) => ({ url: x.url, ts: x.ts }))'), "worker /api/peers reports per-host last-seen times");
+ok(wsrc.includes('d.app !== "nasej-node" && d.app !== "nasej-gateway"'), "gateways can announce to each other");
+ok(wsrc.includes('const SELF_GW = '), "worker knows its own gateway address for re-announcing");
+ok(wsrc.includes('"pp:" + Math.floor(nowSec / 20)'), "worker probes the other hosts before answering /api/peers");
+ok(wsrc.includes('fetch("/api/peers")'), "gateways page merges the announced hosts from /api/peers at once");
+ok(wsrc.includes('"/api/list", "/api/announce"].includes'), "a new host announcement pokes the nodes so they list it at once");
+ok(!wsrc.includes("in the periodic sync"), "no stale 'periodic sync' wording left in the worker");
 gw2.close();
 gw.close(); X.srv.close(); Y.srv.close(); console.log(fails ? "SOME FAILED" : "ALL PASSED"); process.exit(fails ? 1 : 0);

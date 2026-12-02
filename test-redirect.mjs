@@ -9,7 +9,7 @@ const put = (label, value) => { store.names[label] = { label, type: "REDIRECT", 
 put("rd-ok", "https://example.org/site?a=1&b=2"); put("rd-js", "javascript:alert(1)"); put("rd-data", "data:text/html,<script>alert(1)</script>"); put("rd-http", "http://example.org/"); put("rd-xss", "https://example.org/\"><script>alert(1)</script>");
 const get = async (n) => { const r = await fetch("http://127.0.0.1:9441/n/" + n + "/", { redirect: "manual" }); return { code: r.status, body: await r.text(), loc: r.headers.get("location") || "", csp: r.headers.get("content-security-policy") || "" }; };
 let g = await get("rd-ok"); ok(g.code === 302 && g.loc === "https://example.org/site?a=1&b=2", "valid https link: redirects at once to the exact target");
-ok(g.body.includes("href='https://example.org/site?a=1&amp;b=2'") && g.body.includes("غير تابع لنسج"), "the fallback page keeps the notice and a plain link");
+ok(g.body.includes("href='https://example.org/site?a=1&amp;b=2'") && g.body.includes("مش تابع لنسج"), "the fallback page keeps the notice and a plain link");
 ok(g.csp.includes("default-src 'none'") && !g.csp.includes("script-src"), "the fallback page runs no script");
 for (const n of ["rd-js", "rd-data", "rd-http"]) { g = await get(n); ok(g.code === 502 && !g.loc, n + ": refused, no redirect"); }
 g = await get("rd-xss"); ok(!g.body.includes("<script>alert(1)") && !/<script/i.test(g.body), "a quote or tag in the link can not break out of the page");
