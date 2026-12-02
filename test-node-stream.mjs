@@ -1,0 +1,20 @@
+// Local only. A big file and a Range request go through a node (plain server and the serverless handler) from a stub gateway.
+import fs from "node:fs"; import os from "node:os"; import path from "node:path"; import http from "node:http";
+let f = 0; const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) f++; };
+const SB = "sandbox allow-scripts allow-popups; default-src 'self'"; const BIG = 30000000;
+const gw = http.createServer((q, r) => { if (q.url.startsWith("/n/kanz/big.bin")) { if (q.headers.range) { r.writeHead(206, { "content-type": "application/octet-stream", "content-range": "bytes 0-99/" + BIG, "content-length": "100", "content-security-policy": SB }); return r.end(Buffer.alloc(100, 1)); } r.writeHead(200, { "content-type": "application/octet-stream", "content-length": String(BIG), "content-security-policy": SB }); let n = 0; const w = () => { while (n < BIG) { const c = Math.min(1 << 20, BIG - n); n += c; if (!r.write(Buffer.alloc(c, 2))) return r.once("drain", w); } r.end(); }; return w(); } r.writeHead(404); r.end("x"); }).listen(9513);
+process.env.NASEJ_TRUST_GW = "http://127.0.0.1:9513";
+const { Store, makeServer, makeFetchHandler } = await import("./nasej-node.mjs");
+const d = fs.mkdtempSync(path.join(os.tmpdir(), "ns-")); const now = Math.floor(Date.now() / 1000);
+fs.writeFileSync(path.join(d, "names.json"), JSON.stringify({ kanz: { label: "kanz", owner: "x", type: "REDIRECT", value: "https://ibra8y3-web.github.io/kanz", vhash: "h", ts: now, expires: now + 1000, sig: "s" } }));
+const srv = makeServer(new Store(d), { peers: [], readOnly: true }).listen(9514); await new Promise((r) => setTimeout(r, 300));
+let r = await fetch("http://127.0.0.1:9514/n/kanz/big.bin"); let b = Buffer.from(await r.arrayBuffer());
+ok(r.status === 200 && b.length === BIG, "plain node streams 30 MB (" + b.length + ")");
+r = await fetch("http://127.0.0.1:9514/n/kanz/big.bin", { headers: { range: "bytes=0-99" } }); b = Buffer.from(await r.arrayBuffer());
+ok(r.status === 206 && b.length === 100 && /bytes 0-99/.test(r.headers.get("content-range")), "plain node passes Range (206)");
+const h = makeFetchHandler({ peers: [], data: d });
+r = await h(new Request("http://x.test/n/kanz/big.bin")); b = Buffer.from(await r.arrayBuffer());
+ok(r.status === 200 && b.length === BIG, "serverless handler streams 30 MB (" + b.length + ")");
+r = await h(new Request("http://x.test/n/kanz/big.bin", { headers: { range: "bytes=0-99" } })); b = Buffer.from(await r.arrayBuffer());
+ok(r.status === 206 && b.length === 100, "serverless handler passes Range");
+gw.close(); srv.close(); process.exit(f ? 1 : 0);

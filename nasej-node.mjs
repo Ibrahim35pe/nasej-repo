@@ -807,7 +807,7 @@ export function makeServer(store, opts) {
         if (r.type === "REDIRECT") { // link names open inside nasej on every host: ask a gateway for the page (it does the safe fetch / framing check). Same page everywhere.
           const t = await trustedFetch(m[1], sub, (req.url.split("?")[1] ? "?" + req.url.split("?")[1] : ""), req.headers.range);
           if (t && t.status === 404) return send(res, 404, "404", { ...SANDBOX });
-          if (t && t.stream) { const u = t.stream, h = { "content-type": t.ct, "x-content-type-options": "nosniff", ...SANDBOX, "access-control-allow-origin": "*", "access-control-expose-headers": "content-length, content-range, accept-ranges" }; const cl = u.headers.get("content-length"); if (cl && !u.headers.get("content-encoding")) h["content-length"] = cl; const cr = u.headers.get("content-range"); if (cr) h["content-range"] = cr; if (u.headers.get("accept-ranges")) h["accept-ranges"] = "bytes"; res.writeHead(t.status, h); const rs = Readable.fromWeb(u.body); rs.on("error", () => res.destroy()); res.on("close", () => rs.destroy()); rs.pipe(res); return; }
+          if (t && t.stream) { const u = t.stream, h = { "content-type": t.ct, "x-content-type-options": "nosniff", ...SANDBOX, "access-control-allow-origin": "*", "access-control-expose-headers": "content-length, content-range, accept-ranges" }; const cl = u.headers.get("content-length"); if (cl && !u.headers.get("content-encoding")) h["content-length"] = cl; const cr = u.headers.get("content-range"); if (cr) h["content-range"] = cr; if (u.headers.get("accept-ranges")) h["accept-ranges"] = "bytes"; if (res.sendStream) return res.sendStream(t.status, h, u.body); res.writeHead(t.status, h); const rs = Readable.fromWeb(u.body); rs.on("error", () => res.destroy()); res.on("close", () => rs.destroy()); rs.pipe(res); return; }
           if (t && t.sandboxed) return send(res, 200, t.body, { "content-type": t.ct, "x-content-type-options": "nosniff", ...SANDBOX, "access-control-allow-origin": "*" });
           if (t && /text\/html/i.test(t.ct) && sub === "/") return send(res, 200, t.body, { "content-type": "text/html; charset=utf-8", "x-frame-options": "DENY", "content-security-policy": "frame-ancestors 'none'; frame-src https:", "referrer-policy": "no-referrer", "cache-control": "no-store" });
         }
@@ -860,7 +860,7 @@ export function makeFetchHandler(o = {}) {
     req.socket = { remoteAddress: (request.headers.get("x-forwarded-for") || "").split(",")[0].trim() || "x" };
     return new Promise((resolve) => {
       let code = 200, h = {};
-      const res = { writeHead(c, hh) { code = c; h = hh || {}; }, end(b) { resolve(new Response(code === 204 || code === 304 ? null : b, { status: code, headers: h })); }, setHeader(k, v) { h[k] = v; } };
+      const res = { writeHead(c, hh) { code = c; h = hh || {}; }, end(b) { resolve(new Response(code === 204 || code === 304 ? null : b, { status: code, headers: h })); }, setHeader(k, v) { h[k] = v; }, sendStream(c, hh, webBody) { resolve(new Response(webBody, { status: c, headers: hh })); } }; // a big file goes through as a stream, not held in memory
       listener(req, res);
     });
   };
