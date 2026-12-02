@@ -1,6 +1,6 @@
 import fs from "node:fs"; import os from "node:os"; import path from "node:path"; import http from "node:http";
 let f = 0; const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) f++; };
-const gw = http.createServer((q, r) => { if (q.url.startsWith("/n/kanz/icon.png")) { r.writeHead(200, { "content-type": "image/png" }); return r.end(Buffer.from([137, 80, 78, 71])); } if (q.url.startsWith("/n/kanz/")) { r.writeHead(200, { "content-type": "text/html; charset=utf-8" }); return r.end("<!doctype html><html><head><title>k</title></head><body><img src=icon.png>KANZ-OK</body></html>"); } r.writeHead(404); r.end("no"); }).listen(9511);
+const gw = http.createServer((q, r) => { const SB = "sandbox allow-scripts allow-popups; default-src 'self'"; if (q.url.startsWith("/n/other/")) { r.writeHead(200, { "content-type": "text/html", "content-security-policy": "frame-ancestors 'none'; frame-src https:" }); return r.end("<html><head></head><body>CARD-OK</body></html>"); } if (q.url.startsWith("/n/kanz/icon.png")) { r.writeHead(200, { "content-type": "image/png", "content-security-policy": SB }); return r.end(Buffer.from([137, 80, 78, 71])); } if (q.url.startsWith("/n/kanz/")) { r.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-security-policy": SB }); return r.end("<!doctype html><html><head><title>k</title></head><body><img src=icon.png>KANZ-OK</body></html>"); } r.writeHead(404); r.end("no"); }).listen(9511);
 process.env.NASEJ_TRUST_GW = "http://127.0.0.1:9511";
 const { Store, makeServer } = await import("./nasej-node.mjs");
 const d = fs.mkdtempSync(path.join(os.tmpdir(), "tv-")); const now = Math.floor(Date.now() / 1000);
@@ -15,8 +15,8 @@ r = await g("/n/kanz/"); t = await r.text(); ok(r.status === 200 && t.includes("
 r = await g("/n/kanz"); ok(r.status === 302 && r.headers.get("location") === "/n/kanz/", "/n/kanz gets a slash");
 r = await g("/n/kanz/icon.png"); ok(r.status === 200 && r.headers.get("content-type") === "image/png", "icon file passes through");
 ok(/sandbox/.test(r.headers.get("content-security-policy") || "") && !/allow-same-origin/.test(r.headers.get("content-security-policy")), "same sandbox, no same-origin");
-r = await g("/other"); ok(r.status === 302 && /example\.com/.test(r.headers.get("location") || ""), "/other redirects out, same as /n/other/");
+r = await g("/other"); t = await r.text(); ok(r.status === 200 && t.includes("CARD-OK") && !r.headers.get("location") && /frame-src https:/.test(r.headers.get("content-security-policy") || "") && !/sandbox/.test(r.headers.get("content-security-policy")), "/other: link names open inside nasej (no redirect), same as /n/other/");
 r = await g("/pgx"); t = await r.text(); ok(r.status === 200 && t.includes("PG-OK") && t.includes("<base href=\"/n/pgx/\">"), "/pgx (any name type) shows the same page as /n/pgx/, address stays");
 r = await g("/market"); ok(r.status === 200 && !/PG-OK/.test(await r.text()), "site pages like /market not shadowed");
-r = await g("/n/other/"); ok(r.status === 302 && /example\.com/.test(r.headers.get("location") || ""), "other link names still redirect out");
+r = await g("/n/other/"); t = await r.text(); ok(r.status === 200 && t.includes("CARD-OK"), "/n/other/ shows the same card");
 gw.close(); srv.close(); process.exit(f ? 1 : 0);

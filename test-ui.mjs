@@ -2,6 +2,7 @@
 process.env.NASEJ_ALLOW_LOCAL = "1"; process.env.NASEJ_LEDGER = "none";
 import fs from "node:fs"; import os from "node:os"; import path from "node:path"; import { createHash, webcrypto } from "node:crypto";
 import { Store, makeServer, canon, signedMsg } from "./nasej-node.mjs";
+import { proofHook } from "./nasej-node.mjs"; proofHook.fn = async () => true; // these tests are about other rules: the ownership file check has its own test (test-linkproof.mjs)
 const sha = (s) => createHash("sha256").update(s).digest("hex"); const b64u = (b) => Buffer.from(b).toString("base64url"); const te = new TextEncoder();
 let fails = 0; const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) fails++; };
 const store = new Store(process.env.NODE_DIR || fs.mkdtempSync(path.join(os.tmpdir(), "nu"))); const opts = { peers: [], publicUrl: "http://127.0.0.1:9231", readOnly: false }; const srv = makeServer(store, opts); srv.listen(9231, "127.0.0.1"); const U = "http://127.0.0.1:9231";
@@ -13,7 +14,7 @@ const post = async (p, o) => { const r = await fetch(U + p, { method: "POST", bo
   const r = await post("/api/register", { label, owner: pub, type: "REDIRECT", value, ts, sig: await sg(msg), nonce: pow(msg) }); ok(r.code === 200, "register through the node API"); }
 let r = await (await fetch(U + "/api/discover?q=ui-t")).json(); ok(r.count === 1 && r.results[0].label === "ui-test", "discover finds the name");
 r = await (await fetch(U + "/api/discover?owner=" + pub)).json(); ok(r.count === 1, "discover by owner (my names page)");
-ok((await fetch(U + "/ui-test", { redirect: "manual" })).status === 302, "short link /ui-test redirects to /n/ui-test/");
+ok((await fetch(U + "/ui-test", { redirect: "manual" })).status === 200, "short link /ui-test opens the same page as /n/ui-test/ (address stays)");
 ok((await (await fetch(U + "/name/ui-test")).text()).includes("ui-test.nasej"), "name info page");
 const ts1 = Math.floor(Date.now() / 1000), lm = canon({ action: "list", label: "ui-test", owner: pub, price: "100 EGP", contact: "tg:me", ts: ts1 });
 r = await post("/api/list", { label: "ui-test", owner: pub, price: "100 EGP", contact: "tg:me", ts: ts1, sig: await sg(lm), nonce: pow(lm) }); ok(r.code === 200 && r.j.listed === "ui-test", "owner lists the name for sale");

@@ -2,6 +2,7 @@
 process.env.NASEJ_ALLOW_LOCAL = "1"; process.env.NASEJ_LEDGER = "none";
 import fs from "node:fs"; import os from "node:os"; import path from "node:path"; import { createHash, webcrypto } from "node:crypto";
 import { Store, makeServer, syncAll, canon, signedMsg } from "./nasej-node.mjs";
+import { proofHook } from "./nasej-node.mjs"; proofHook.fn = async () => true; // these tests are about other rules: the ownership file check has its own test (test-linkproof.mjs)
 const sha = (s) => createHash("sha256").update(s).digest("hex"); const b64u = (b) => Buffer.from(b).toString("base64url");
 let fails = 0; const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); if (!c) fails++; };
 const mk = (port, peers) => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nn")); const store = new Store(dir); const opts = { peers, publicUrl: "http://127.0.0.1:" + port, readOnly: false }; const srv = makeServer(store, opts); srv.listen(port); return { store, srv, opts, url: "http://127.0.0.1:" + port }; };
